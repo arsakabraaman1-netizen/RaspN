@@ -12,13 +12,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
 
       - name: Extract project
-        run: |
-          unzip -o RaspNexus_GitHub_Build.zip -d extracted
+        run: unzip -o RaspNexus_GitHub_Build.zip -d extracted
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -26,12 +29,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android packages
+      - name: Check Android SDK
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "Android SDK: $ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms"
+          ls "$ANDROID_HOME/build-tools"
+
+      - name: Find project
+        run: |
+          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -print -quit)")
+          if [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
+            echo "Gradle project not found"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -40,12 +52,11 @@ jobs:
 
       - name: Build APK
         run: |
-          cd extracted/RaspNexus
+          cd "$PROJECT_DIR"
           gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RaspNexus-APK
-          path: extracted/RaspNexus/app/build/outputs/apk/debug/app-debug.apk
-
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
