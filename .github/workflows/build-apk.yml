@@ -4,59 +4,67 @@ name: Build Rasp Nexus APK
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'RaspNexus_GitHub_Build.zip'
-      - '.github/workflows/build-apk.yml'
+    branches:
+      - main
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
-      - name: Checkout project
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project
-        run: unzip -o RaspNexus_GitHub_Build.zip -d extracted
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Check Android SDK
+      - name: Extract project archive
         run: |
-          echo "Android SDK: $ANDROID_HOME"
-          ls "$ANDROID_HOME/platforms"
-          ls "$ANDROID_HOME/build-tools"
+          mkdir -p extracted
+          unzip -o RaspNexus_GitHub_Build.zip -d extracted
 
       - name: Find project
         run: |
-          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -print -quit)")
-          if [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
-            echo "Gradle project not found"
-            exit 1
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          find extracted -name settings.gradle.kts
+          find extracted -name build.gradle.kts
+
+      - name: Fix Java and Kotlin JVM targets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("extracted/RaspNexus/app/build.gradle.kts")
+          s = p.read_text()
+
+          needle = "    buildFeatures { compose = true }"
+
+          if needle not in s:
+              raise SystemExit("Не найдена строка buildFeatures в app/build.gradle.kts")
+
+          replacement = """    compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+              buildFeatures { compose = true }"""
+
+          p.write_text(s.replace(needle, replacement, 1))
+          PY
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
       - name: Build APK
-        run: |
-          cd "$PROJECT_DIR"
-          gradle assembleDebug
+        working-directory: extracted/RaspNexus
+        run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RaspNexus-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          name: Rasp-Nexus-APK
+          path: extracted/RaspNexus/app/build/outputs/apk/debug/app-debug.apk
